@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Roof Runner</title>
+<meta name="claude:search" content="Roof Runner is a level-based running game with 1,000 levels. Tap to jump obstacles, double jump, avoid birds and dragons, and reach the finish flag. Each level changes the scenery and character.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#2b1b5a;touch-action:none;user-select:none}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Roof Runner game. Tap or press space to jump."></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),MAX=1000;
+let W,H,G,S,level=1,state='start',muted=false,audio,since=0;
+try{level=Math.min(MAX,Math.max(1,+localStorage.getItem('roofLevel')||1))}catch(e){}
+function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);G=H*.74;S=Math.min(W/400,H/640,1.4)}
+addEventListener('resize',size);size();
+const SCENES=['City','Desert','Forest','Snow mountains','Ocean','Space','Volcano','Candy land'];
+const HEROES=['Runner','Cat','Ninja','Robot','Unicorn','King','Alien'];
+let p,items,coins,bits=[],speed,dist,goal,got,t=0;
+function build(){
+ let seed=level*9973;const R=()=>(seed=seed*16807%2147483647)/2147483647;
+ speed=270+330*(1-Math.exp(-level/70));p={y:0,v:0,j:0};items=[];coins=[];got=0;dist=0;
+ const n=8+Math.min(Math.floor(level/2),24),fly=level<3?0:Math.min(.15+level*.008,.5);
+ let d=speed*1.8;
+ for(let i=0;i<n;i++){
+  if((level>=3&&i===3)||R()<fly){const dr=level>=8&&R()<Math.min(.2+level*.005,.6);items.push({d,fly:1,dr,m:dr?1.3:1.18})}
+  else{const h=30+R()*Math.min(30+level,45);items.push({d,h,w:28+R()*22,m:1});if(R()<.7)coins.push({d:d+15,y:h+65})}
+  d+=speed*(Math.max(.78,1.3-level*.012)+R()*.45);
+ }
+ goal=d+speed*.3;
+}
+build();
+function beep(f,len,type){if(muted)return;try{audio=audio||new AudioContext();audio.resume();const o=audio.createOscillator(),g=audio.createGain();o.type=type||'square';o.frequency.value=f;g.gain.setValueAtTime(.08,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+len);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+len)}catch(e){}}
+function press(){
+ if(state!=='play'){if(performance.now()-since<600)return;
+  if(state==='done'){if(level<MAX)level++;else level=1;build();state='start'}
+  else{build();state='play'}
+  since=0;return}
+ if(p.j<2){p.v=p.j?620:720;p.j++;beep(p.j>1?620:440,.12)}
+}
+addEventListener('pointerdown',e=>{if(e.clientX>W-70&&e.clientY<80){muted=!muted;return}press()});
+addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault();if(!e.repeat)press()}});
+function burst(a,b,col){for(let i=0;i<14;i++)bits.push({x:a,y:b,vx:Math.random()*300-150,vy:Math.random()*300,l:.7,col})}
+function save(n){try{localStorage.setItem('roofLevel',n)}catch(e){}}
+const ix=o=>70+(o.d-dist)*o.m, flyY=o=>(o.dr?92:86)+Math.sin(t*6+o.d)*5;
+function update(dt){
+ dist+=speed*dt;p.v-=2000*dt;p.y+=p.v*dt;if(p.y<=0){p.y=0;p.v=0;p.j=0}
+ for(const o of items){const a=ix(o);
+  if(o.fly){const r=o.dr?26:15,hh=o.dr?17:11,y=flyY(o);if(Math.abs(a-70)<r+13&&p.y<y+hh&&p.y+44>y-hh)return end('lost')}
+  else if(a<84&&a+o.w>56&&p.y<o.h-6)return end('lost')}
+ for(const k of coins)if(!k.got&&Math.hypot(70+k.d-dist-70,k.y-p.y-22)<32){k.got=1;got++;beep(990,.15,'sine');burst(70,k.y,'#ffd23f')}
+ if(dist>=goal)end('done');
+}
+function end(s){state=s;since=performance.now();
+ if(s==='lost'){beep(110,.5,'sawtooth');burst(70,p.y+22,'#ff5d8f')}
+ else{[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.2,'triangle'),i*110));save(level<MAX?level+1:1);burst(70,90,'#36e0c8')}}
+function box(a,b,w,h,r,col){x.fillStyle=col;x.beginPath();x.roundRect(a,b,w,h,r);x.fill()}
+function dot(a,b,r,col){x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function tri(a,b,c1,d,e,f,col){x.fillStyle=col;x.beginPath();x.moveTo(a,b);x.lineTo(c1,d);x.lineTo(e,f);x.fill()}
+function text(s,a,b,n,col,al){x.fillStyle=col||'#fff';x.font=`900 ${n}px system-ui,sans-serif`;x.textAlign=al||'center';x.fillText(s,a,b)}
+const hsl=(h,s,l)=>`hsl(${h%360} ${s}% ${l}%)`;
+function layer(k,rate,col,h,w){const off=(dist*rate)%w,n=Math.floor(dist*rate/w);
+ for(let i=0;i<W/w+2;i++){const a=i*w-off,v=h*(.5+((i+n)*37%10)/20);x.fillStyle=col;
+  if(k===0||k===5)x.fillRect(a,G-v,w-8,v);
+  else if(k===2){x.fillRect(a+w/2-4,G-v*.5,8,v*.5);tri(a,G-v*.35,a+w/2,G-v*1.2,a+w,G-v*.35,col)}
+  else if(k===3||k===6){tri(a-20,G,a+w/2,G-v*1.2,a+w+20,G,col);tri(a+w/2-14,G-v*.95,a+w/2,G-v*1.2,a+w/2+14,G-v*.95,k===3?'#fff':'#ff8a1f')}
+  else if(k===7){x.fillRect(a+w/2-3,G-v,6,v);dot(a+w/2,G-v,w*.28,col)}
+  else{x.beginPath();x.ellipse(a+w/2,G,w*.7,k===4?v*.35:v*.6,0,Math.PI,0);x.fill()}}}
+function hero(){
+ const k=(level-1)%7,col=hsl(170+level*137,75,55),y=-p.y,leg=p.y?6:Math.sin(t*18)*9;
+ box(60+leg,y-12,8,12,3,'#fff');box(72-leg,y-12,8,12,3,'#fff');box(54,y-44,32,34,k===3?3:k===6?16:10,col);
+ if(k===1){tri(55,y-40,58,y-56,69,y-43,col);tri(71,y-43,82,y-56,85,y-40,col)}
+ if(k===2){box(52,y-40,36,13,2,'#111');box(38,y-38,16,5,2,'#e33')}
+ if(k===3){box(68,y-56,3,13,1,'#ddd');dot(69.5,y-57,5,'#f44')}
+ if(k===4){tri(70,y-43,86,y-62,80,y-41,'#ffd23f');box(48,y-40,8,26,4,'#f7a')}
+ if(k===5){for(let i=0;i<3;i++)tri(57+i*9,y-43,61+i*9,y-57,66+i*9,y-43,'#ffd23f')}
+ if(k===6){dot(74,y-33,8,'#fff');dot(77,y-33,4,'#111')}else{box(70,y-37,13,9,4,'#fff');dot(79,y-32,3,'#111')}
+}
+function flyer(o){
+ const a=ix(o),y=-flyY(o),f=Math.sin(t*14+o.d)*(o.dr?20:12),col=o.dr?hsl(100+level*71,65,40):'#222';
+ if(o.dr){tri(a-8,y,a+8,y-22-f,a+22,y,'#e8743b');box(a-22,y-10,44,22,11,col);dot(a-25,y-8,13,col);tri(a+18,y-6,a+46,y+2,a+18,y+10,col);tri(a-22,y-18,a-18,y-30,a-14,y-18,'#fff');dot(a-29,y-11,3,'#ff0');tri(a-36,y-6,a-58,y-1,a-36,y+3,'#ff8a1f')}
+ else{dot(a,y,11,col);dot(a-11,y-4,7,col);tri(a-16,y-6,a-27,y-2,a-16,y,'#fa0');tri(a-6,y,a+4,y-14-f,a+12,y,col);dot(a-13,y-6,2,'#fff')}
+}
+function draw(){
+ const k=(level-1)%8,h=260+level*47,g=x.createLinearGradient(0,0,0,G);
+ g.addColorStop(0,hsl(h,55,k===5||k===6?10:30));g.addColorStop(1,hsl(h+80,70,k===5||k===6?30:72));x.fillStyle=g;x.fillRect(0,0,W,H);
+ if(k===5)for(let i=0;i<60;i++)dot((i*97-dist*.03%W+W)%W,i*53%G,1.5,'#fff');
+ dot(W*.75,H*.3,42*S,k===5?'#9bd':'#ffe3a3');
+ layer(k,.08,hsl(h+20,40,45),H*.27,80);layer(k,.2,hsl(h+10,45,28),H*.17,100);
+ x.fillStyle=hsl(h,40,14);x.fillRect(0,G,W,H-G);x.fillStyle=hsl(h+180,75,60);x.fillRect(0,G,W,5);
+ x.save();x.translate(0,G);x.scale(S,S);
+ for(const o of items){const a=ix(o);if(a<-60||a>W/S+70)continue;if(o.fly)flyer(o);else{box(a,-o.h,o.w,o.h,4,hsl(h+150,70,55));box(a-4,-o.h,o.w+8,10,3,'#fff')}}
+ for(const q of coins)if(!q.got){x.fillStyle='#ffd23f';x.beginPath();x.ellipse(70+q.d-dist,-q.y,11*Math.abs(Math.cos(t*5))+2,12,0,0,7);x.fill()}
+ const fx=70+goal-dist;box(fx,-150,6,150,2,'#fff');for(let i=0;i<12;i++)box(fx+6+i%4*11,-150+Math.floor(i/4)*11,11,11,0,(i+Math.floor(i/4))%2?'#000':'#fff');
+ if(state!=='lost')hero();
+ for(const b of bits){x.globalAlpha=Math.max(b.l,0);box(b.x,-b.y,6,6,2,b.col)}
+ x.globalAlpha=1;x.restore();
+ text('Level '+level,20,46,28,'#fff','left');text('Coins '+got,20,70,16,'#ffd23f','left');text(muted?'🔇':'🔊',W-35,46,24);
+ box(20,82,W-40,8,4,'#0006');box(20,82,(W-40)*Math.min(dist/goal,1),8,4,'#36e0c8');
+ if(state!=='play'){x.fillStyle='#000a';x.fillRect(0,0,W,H);
+  const title=state==='start'?'Level '+level:state==='done'?(level===MAX?'You beat all 1000!':'Level complete!'):'You crashed!';
+  text(title,W/2,H*.36,Math.min(40,W*.09),'#36e0c8');
+  text(SCENES[k]+', '+HEROES[(level-1)%7],W/2,H*.45,20);
+  if(state==='done')text('Coins: '+got,W/2,H*.52,20,'#ffd23f');
+  if(level>=3&&state!=='done')text('Don’t jump into flying animals',W/2,H*.56,16,'#ffd0de');
+  text(state==='start'?'Tap to start':state==='done'?'Tap for next level':'Tap to try again',W/2,H*.66,22)}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min((now-last)/1000,.033);last=now;
+ if(state==='play'){t+=dt;update(dt)}
+ for(const b of bits){b.x+=b.vx*dt;b.y+=b.vy*dt;b.vy-=800*dt;b.l-=dt}
+ bits=bits.filter(b=>b.l>0);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
